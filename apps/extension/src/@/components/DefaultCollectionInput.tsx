@@ -3,7 +3,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Label } from "./ui/Label.tsx";
 import SelectInput, { SelectOption } from "./SelectInput.tsx";
 import { getCollections } from "../lib/actions/collections.ts";
-import { getConfig, saveConfig } from "../lib/config.ts";
+import { updateConfig } from "../lib/config.ts";
 import { toast } from "../../hooks/useToast.ts";
 
 // Sentinel for "no specific collection". Linkwarden creates the "Unorganized"
@@ -18,6 +18,13 @@ type Props = {
   initialCollectionId?: number;
 };
 
+/**
+ * Lets a signed-in user pick the collection new links are pre-assigned to.
+ *
+ * The options come from the configured account, so only a collection that
+ * actually exists can be chosen. The choice is persisted as soon as it is
+ * made — the settings panel it lives in has no submit button of its own.
+ */
 const DefaultCollectionInput = ({
   baseUrl,
   apiKey,
@@ -59,15 +66,14 @@ const DefaultCollectionInput = ({
           ? undefined
           : collections?.find((c) => c.id === Number(value));
 
-      const config = await getConfig();
-
-      await saveConfig({
-        ...config,
+      // A partial update rather than a full save: signing out while this is in
+      // flight must clear the account for good, not have it written back here.
+      const saved = await updateConfig({
         defaultCollection: collection?.name ?? "Unorganized",
         defaultCollectionId: collection?.id,
       });
 
-      return collection;
+      return { saved: saved !== null, collection };
     },
     onError: () => {
       toast({
@@ -76,7 +82,10 @@ const DefaultCollectionInput = ({
         variant: "destructive",
       });
     },
-    onSuccess: (collection) => {
+    onSuccess: ({ saved, collection }) => {
+      // Signed out mid-save: nothing was written and this panel is gone.
+      if (!saved) return;
+
       setSelectedId(collection?.id);
 
       toast({
